@@ -303,5 +303,8 @@ router_settings:
         - meta-llama/llama-3.3-70b-instruct:free
         - meta-llama/llama-3.2-3b-instruct:free
         - nousresearch/hermes-3-llama-3.1-405b:free
+general_settings:
+  health_check_interval: 0  # desabilita health check periódico (evita spike de CPU com 39 modelos)
+
 litellm_settings:
   set_model_in_response: true
