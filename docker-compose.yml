@@ -5,7 +5,7 @@ services:
     build:
       context: ./litellm
       dockerfile: Dockerfile
-    container_name: omnibridge-litellm
+    container_name: app-omnibridge-litellm
     ports:
       - "4007:4007"
     env_file:
@@ -20,7 +20,7 @@ services:
     build:
       context: .
       dockerfile: gateway-api/Dockerfile
-    container_name: omnibridge-api
+    container_name: app-omnibridge-api
     ports:
       - "3001:3001"
     env_file:
