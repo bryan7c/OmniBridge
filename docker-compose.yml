@@ -7,10 +7,10 @@ services:
       dockerfile: Dockerfile
     container_name: app-omnibridge-litellm
     ports:
-      - "4007:4007"
+      - "3007:3007"
     env_file:
       - ./.env
-    command: [ "--config", "/app/config.yaml", "--port", "4007" ]
+    command: [ "--config", "/app/config.yaml", "--port", "3007" ]
     restart: unless-stopped
     networks:
       - default

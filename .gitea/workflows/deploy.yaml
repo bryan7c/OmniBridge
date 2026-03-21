@@ -21,7 +21,7 @@ jobs:
         run: |
           cat > gateway-api/.env <<EOF
           PORT=3001
-          LITELLM_BASE_URL=http://litellm:4007/v1
+          LITELLM_BASE_URL=http://litellm:3007/v1
           LITELLM_API_KEY=sk-no-key-needed-here
           EOF
 
