@@ -27,16 +27,21 @@ const chatSchema = z.object({
     noCache: z.boolean().optional(),
 });
 
+const messagePart = z.union([
+    // parte de texto
+    z.object({ type: z.literal('text'), text: z.string() }),
+    // parte de imagem (formato interno): image pode ser URL string, base64, data URI
+    z.object({ type: z.literal('image'), image: z.any() }),
+    // parte de imagem (formato OpenAI-compat): { type: 'image_url', image_url: { url: '...' } }
+    z.object({ type: z.literal('image_url'), image_url: z.any() }),
+]).passthrough();
+
 const messageSchema = z.object({
     role: z.enum(['user', 'assistant', 'system', 'tool']),
-    content: z.union([
-        z.string(),
-        z.array(z.object({
-            type: z.enum(['text', 'image']),
-            text: z.string().optional(),
-            image: z.any().optional(),
-        }).passthrough()),
-    ]).optional(),
+    // content pode ser string, array de partes (OpenAI-style) ou ausente
+    content: z.union([z.string(), z.array(messagePart)]).optional(),
+    // parts: formato AI SDK UI (useChat)
+    parts: z.array(messagePart).optional(),
     tool_calls: z.array(z.any()).optional(),
     tool_results: z.array(z.any()).optional(),
 }).passthrough();

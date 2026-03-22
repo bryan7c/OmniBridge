@@ -70,13 +70,70 @@ export class LlmService {
         });
     }
 
+    /**
+     * Converte uma fonte de imagem recebida pelo cliente para o formato esperado pelo AI SDK.
+     * - URL string → objeto URL (ex: "https://..." → new URL("https://..."))
+     * - base64 string → Buffer (ex: "data:image/png;base64,..." ou raw base64)
+     * - Outros (Buffer, URL object) → passado sem alteração
+     */
+    private resolveImageSource(image: any): URL | Buffer | Uint8Array {
+        if (typeof image === 'string') {
+            // data URI: "data:image/png;base64,<base64data>"
+            if (image.startsWith('data:')) {
+                const base64 = image.split(',')[1];
+                return Buffer.from(base64, 'base64');
+            }
+            // raw base64 (sem prefixo data:)
+            if (/^[A-Za-z0-9+/]+=*$/.test(image) && !image.startsWith('http')) {
+                return Buffer.from(image, 'base64');
+            }
+            // URL string
+            return new URL(image);
+        }
+        return image;
+    }
+
+    /**
+     * Normaliza partes de uma mensagem (content array ou parts array do AI SDK UI)
+     * para o formato CoreMessage do AI SDK, preservando imagens.
+     */
+    private normalizeParts(parts: any[]): any[] {
+        return parts.map(p => {
+            if (p.type === 'image' && p.image !== undefined) {
+                return { type: 'image', image: this.resolveImageSource(p.image) };
+            }
+            if (p.type === 'text') {
+                return { type: 'text', text: p.text ?? '' };
+            }
+            return p;
+        });
+    }
+
     private normalizeToCoreMessages(messages: any[]): any[] {
         return messages.map(msg => {
             const role = msg.role as 'user' | 'assistant' | 'system' | 'tool';
-            let content = msg.content ?? '';
 
+            let content: any;
+
+            // Formato AI SDK UI: msg.parts = [{ type: 'text', text: '...' }, { type: 'image', image: '...' }]
             if (msg.parts && Array.isArray(msg.parts)) {
-                content = msg.parts.map((p: any) => p.text || '').join('\n');
+                content = this.normalizeParts(msg.parts);
+            }
+            // Formato OpenAI-style: msg.content = [{ type: 'text', text: '...' }, { type: 'image_url', image_url: { url: '...' } }]
+            else if (Array.isArray(msg.content)) {
+                content = msg.content.map((p: any) => {
+                    if (p.type === 'image_url') {
+                        return { type: 'image', image: this.resolveImageSource(p.image_url?.url ?? p.image_url) };
+                    }
+                    if (p.type === 'image') {
+                        return { type: 'image', image: this.resolveImageSource(p.image) };
+                    }
+                    return p;
+                });
+            }
+            // String simples
+            else {
+                content = msg.content ?? '';
             }
 
             const cleanMsg: any = { role, content };
