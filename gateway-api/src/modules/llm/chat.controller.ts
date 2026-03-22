@@ -29,12 +29,12 @@ const chatSchema = z.object({
 
 const messagePart = z.union([
     // parte de texto
-    z.object({ type: z.literal('text'), text: z.string() }),
+    z.object({ type: z.literal('text'), text: z.string() }).passthrough(),
     // parte de imagem (formato interno): image pode ser URL string, base64, data URI
-    z.object({ type: z.literal('image'), image: z.any() }),
+    z.object({ type: z.literal('image'), image: z.any() }).passthrough(),
     // parte de imagem (formato OpenAI-compat): { type: 'image_url', image_url: { url: '...' } }
-    z.object({ type: z.literal('image_url'), image_url: z.any() }),
-]).passthrough();
+    z.object({ type: z.literal('image_url'), image_url: z.any() }).passthrough(),
+]);
 
 const messageSchema = z.object({
     role: z.enum(['user', 'assistant', 'system', 'tool']),
