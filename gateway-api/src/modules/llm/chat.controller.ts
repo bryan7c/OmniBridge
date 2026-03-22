@@ -18,6 +18,7 @@
  */
 import { Controller, Post, Body, UseGuards, BadRequestException, Res } from '@nestjs/common';
 import type { Response } from 'express';
+import { randomUUID } from 'crypto';
 import { LlmService, MODALITY_POOL } from './llm.service';
 import { AuthGuard } from '../auth/auth/auth.guard';
 import { z } from 'zod';
@@ -114,6 +115,13 @@ export class ChatController {
         const { messages, system, temperature } = parsed.data;
         const startTime = Date.now();
 
+        // Detecta se o usuário quer gerar uma imagem na conversa
+        const lastUserText = this.llmService.extractLastUserText(messages);
+        if (lastUserText && this.llmService.detectImageIntent(lastUserText)) {
+            console.log(`[ChatController] Intenção de imagem detectada: "${lastUserText.slice(0, 80)}..."`);
+            return this.respondWithGeneratedImage(lastUserText, res, startTime);
+        }
+
         const MAX_CONTEXT_MESSAGES = 15;
         const windowedMessages = messages.length > MAX_CONTEXT_MESSAGES
             ? messages.slice(-MAX_CONTEXT_MESSAGES)
@@ -140,6 +148,57 @@ export class ChatController {
                 }
             },
         });
+    }
+
+    /**
+     * Escreve uma resposta SSE no formato AI SDK Data Stream v1 com a imagem gerada.
+     * Se a geração falhar, escreve uma mensagem de erro no stream.
+     */
+    private async respondWithGeneratedImage(prompt: string, res: Response, startTime: number): Promise<void> {
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        res.setHeader('X-Vercel-AI-Data-Stream', 'v1');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.setHeader('Connection', 'keep-alive');
+        res.flushHeaders();
+
+        const msgId = randomUUID();
+        const w = (part: string) => res.write(part);
+
+        w(`f:${JSON.stringify({ messageId: msgId })}\n`);
+
+        try {
+            const imageResult = await this.llmService.generateFreeImage(prompt);
+            const responseTime = ((Date.now() - startTime) / 1000).toFixed(1);
+            const img = imageResult.images[0];
+
+            const annotation = {
+                type: 'generated-image',
+                ...(img.base64 && { base64: img.base64 }),
+                ...(img.url && { url: img.url }),
+                format: imageResult.metadata.model.includes('flux') ? 'webp' : 'png',
+                model: imageResult.metadata.model,
+                responseTime: `${responseTime}s`,
+            };
+
+            console.log(`[ChatController] Imagem gerada com "${annotation.model}" em ${responseTime}s`);
+
+            w(`8:${JSON.stringify([annotation])}\n`);
+        } catch (error: any) {
+            const body = typeof error.getResponse === 'function' ? error.getResponse() as any : null;
+            const isNoModels = body?.error === 'NO_MODELS_CONFIGURED';
+
+            const errorText = isNoModels
+                ? 'Não há modelos de geração de imagem disponíveis no momento. Tente novamente mais tarde.'
+                : 'Todos os modelos de imagem falharam neste momento. Tente novamente em alguns minutos.';
+
+            console.warn(`[ChatController] Falha na geração de imagem: ${error.message ?? body?.error}`);
+            w(`0:${JSON.stringify(errorText)}\n`);
+        }
+
+        const usage = JSON.stringify({ promptTokens: 0, completionTokens: 0 });
+        w(`e:${JSON.stringify({ finishReason: 'stop', usage: JSON.parse(usage), isContinued: false })}\n`);
+        w(`d:${JSON.stringify({ finishReason: 'stop', usage: JSON.parse(usage) })}\n`);
+        res.end();
     }
 
     /**

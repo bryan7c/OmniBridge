@@ -15,6 +15,15 @@ import { readFile } from 'fs/promises';
 import * as path from 'path';
 import * as yaml from 'js-yaml';
 
+const IMAGE_INTENT_PATTERNS = [
+    // Português
+    /\b(ger[ae]|cri[ae]|fa[çc]a|produza?|desenhe?|pinte?|ilustre?|mostre?)\b.{0,60}\b(imagem|foto|ilustra[çc][aã]o|arte|pintura|desenho|figura|wallpaper|fotografia)\b/i,
+    /\b(imagem|foto|ilustra[çc][aã]o|arte|pintura|desenho)\b.{0,40}\b(de|com|mostrando|representando|para)\b/i,
+    // English
+    /\b(generate|create|make|draw|paint|produce|design|render|illustrate|show me|give me)\b.{0,60}\b(image|photo|picture|illustration|artwork|painting|drawing|wallpaper)\b/i,
+    /\b(image|photo|picture|illustration|artwork)\b.{0,40}\b(of|with|showing|featuring|about)\b/i,
+];
+
 export const MODALITY_POOL: Record<string, string> = {
     text: 'free-models-text',
     image: 'free-models-image',
@@ -444,5 +453,30 @@ export class LlmService {
         }
 
         this.throwAllFailed(pool, modelsInPool);
+    }
+
+    /** Detecta se o texto do usuário é uma solicitação de geração de imagem. */
+    detectImageIntent(text: string): boolean {
+        return IMAGE_INTENT_PATTERNS.some(p => p.test(text));
+    }
+
+    /** Extrai o texto puro da última mensagem do usuário (suporta string, content array e parts). */
+    extractLastUserText(messages: any[]): string {
+        const lastUser = [...messages].reverse().find(m => m.role === 'user');
+        if (!lastUser) return '';
+        if (typeof lastUser.content === 'string') return lastUser.content;
+        if (Array.isArray(lastUser.content)) {
+            return lastUser.content
+                .filter((p: any) => p.type === 'text')
+                .map((p: any) => p.text ?? '')
+                .join(' ');
+        }
+        if (Array.isArray(lastUser.parts)) {
+            return lastUser.parts
+                .filter((p: any) => p.type === 'text')
+                .map((p: any) => p.text ?? '')
+                .join(' ');
+        }
+        return '';
     }
 }
