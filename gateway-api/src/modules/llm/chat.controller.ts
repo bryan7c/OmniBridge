@@ -1,16 +1,24 @@
 /**
- * @fileoverview Controller de conversa com modelos de IA
- * @description Expõe rotas de chat protegidas com validação Zod.
- *   A rota `/api/chat/free` garante uso exclusivo de modelos gratuitos via pools LiteLLM.
- *   A rota `/api/chat/generate` oferece geração síncrona com metadata.
- *   Se um `model` é fornecido, o LiteLLM usa esse modelo diretamente.
+ * @fileoverview Controller de geração com suporte a múltiplas modalidades
+ * @description Expõe rotas de geração para texto, imagem e embedding usando pools de modelos
+ *   gratuitos do LiteLLM. O campo `modality` seleciona o pool correto automaticamente.
+ *
+ *   Modalidades disponíveis:
+ *   - "text"      → pool free-models-text      (chat/completions)
+ *   - "image"     → pool free-models-image     (images/generations)
+ *   - "embedding" → pool free-models-embedding (embeddings)
+ *
+ *   Códigos de erro:
+ *   - 422 NO_MODELS_CONFIGURED — pool sem modelos configurados neste momento
+ *   - 503 ALL_MODELS_FAILED    — pool tem modelos mas todos falharam
+ *
  * @author Bryan Marvila
- * @version 3.0.0
- * @since 2026-03-04
+ * @version 4.0.0
+ * @since 2026-03-22
  */
 import { Controller, Post, Body, UseGuards, BadRequestException, Res } from '@nestjs/common';
 import type { Response } from 'express';
-import { LlmService } from './llm.service';
+import { LlmService, MODALITY_POOL } from './llm.service';
 import { AuthGuard } from '../auth/auth/auth.guard';
 import { z } from 'zod';
 
@@ -40,6 +48,23 @@ const freeChatSchema = z.object({
     temperature: z.number().min(0).max(2).optional(),
 });
 
+const generateSchema = z.object({
+    modality: z.enum(['text', 'image', 'embedding']).default('text'),
+
+    // --- text ---
+    messages: z.array(messageSchema).optional(),
+    system: z.string().optional(),
+    temperature: z.number().min(0).max(2).optional(),
+
+    // --- image ---
+    prompt: z.string().optional(),
+    n: z.number().int().min(1).max(4).optional(),
+    size: z.string().optional(),
+
+    // --- embedding ---
+    input: z.union([z.string(), z.array(z.string())]).optional(),
+});
+
 @Controller('api/chat')
 export class ChatController {
     constructor(private readonly llmService: LlmService) { }
@@ -58,9 +83,7 @@ export class ChatController {
         const { prompt, noCache } = parsed.data;
         const responseText = await this.llmService.generateResponse(prompt, noCache);
 
-        return {
-            message: responseText,
-        };
+        return { message: responseText };
     }
 
     /**
@@ -78,11 +101,9 @@ export class ChatController {
             throw new BadRequestException(parsed.error.format());
         }
 
-        const { messages, model, system, temperature } = parsed.data;
-        const targetModel = model || 'free-models-text';
+        const { messages, system, temperature } = parsed.data;
         const startTime = Date.now();
 
-        // Sliding window: envia apenas as últimas 15 mensagens ao LLM
         const MAX_CONTEXT_MESSAGES = 15;
         const windowedMessages = messages.length > MAX_CONTEXT_MESSAGES
             ? messages.slice(-MAX_CONTEXT_MESSAGES)
@@ -90,11 +111,8 @@ export class ChatController {
 
         console.log(`[ChatController] Msgs: ${messages.length} total, ${windowedMessages.length} ao LLM`);
 
-        let finishMeta: any = {};
-
         const { result, realModelId } = await this.llmService.streamFreeChat({
             messages: windowedMessages as any[],
-            model,
             system,
             temperature,
         });
@@ -104,48 +122,73 @@ export class ChatController {
         (result as any).pipeUIMessageStreamToResponse(res, {
             messageMetadata: ({ part }: { part: any }) => {
                 if (part.type === 'start') {
-                    console.log(`[ChatController] Enviando metadata START com model: ${realModelId}`);
-                    return {
-                        model: realModelId,
-                        provider: 'litellm',
-                    };
+                    return { model: realModelId, provider: 'litellm' };
                 }
                 if (part.type === 'finish') {
                     const responseTime = ((Date.now() - startTime) / 1000).toFixed(1);
-                    console.log(`[ChatController] Enviando metadata FINISH para ${realModelId}. Uso:`, part.usage);
-                    return {
-                        model: realModelId,
-                        usage: part.usage,
-                        responseTime: `${responseTime}s`,
-                    };
+                    return { model: realModelId, usage: part.usage, responseTime: `${responseTime}s` };
                 }
             },
         });
     }
 
     /**
-     * Endpoint síncrono de geração de texto.
-     * Retorna a resposta completa com metadata (modelo, tempo, uso de tokens).
-     * Ideal para pipelines de IA que não precisam de streaming (ex: geração de insights).
+     * Endpoint unificado de geração síncrona multi-modalidade.
+     *
+     * O campo `modality` define qual pool de modelos gratuitos usar:
+     * - "text" (padrão): gera texto a partir de `messages`
+     * - "image": gera imagem a partir de `prompt`, retorna base64 ou URL
+     * - "embedding": gera vetores a partir de `input` (string ou string[])
+     *
+     * Backward-compatible: chamadas sem `modality` são tratadas como "text".
+     *
+     * Erros possíveis:
+     * - 400: campos obrigatórios ausentes para a modalidade escolhida
+     * - 422: pool sem modelos configurados (NO_MODELS_CONFIGURED)
+     * - 503: todos os modelos falharam neste momento (ALL_MODELS_FAILED)
      */
     @Post('generate')
     async generateChat(@Body() body: any) {
-        console.log('[ChatController] POST /generate:', JSON.stringify(body).slice(0, 500));
-        const parsed = freeChatSchema.safeParse(body);
+        console.log('[ChatController] POST /generate:', JSON.stringify(body).slice(0, 300));
+        const parsed = generateSchema.safeParse(body);
         if (!parsed.success) {
             console.error('[ChatController] Validação:', JSON.stringify(parsed.error.format()));
             throw new BadRequestException(parsed.error.format());
         }
 
-        const { messages, model, system, temperature } = parsed.data;
+        const { modality, messages, system, temperature, prompt, n, size, input } = parsed.data;
 
-        const result = await this.llmService.generateFreeChat({
+        if (modality === 'image') {
+            if (!prompt) {
+                throw new BadRequestException(
+                    'Campo "prompt" é obrigatório para modality "image".',
+                );
+            }
+            console.log(`[ChatController] Image generate — pool: ${MODALITY_POOL.image}`);
+            return this.llmService.generateFreeImage(prompt, n, size);
+        }
+
+        if (modality === 'embedding') {
+            if (!input) {
+                throw new BadRequestException(
+                    'Campo "input" é obrigatório para modality "embedding".',
+                );
+            }
+            console.log(`[ChatController] Embedding generate — pool: ${MODALITY_POOL.embedding}`);
+            return this.llmService.generateFreeEmbedding(input);
+        }
+
+        // modality === 'text' (default)
+        if (!messages || messages.length === 0) {
+            throw new BadRequestException(
+                'Campo "messages" é obrigatório para modality "text".',
+            );
+        }
+        console.log(`[ChatController] Text generate — pool: ${MODALITY_POOL.text}`);
+        return this.llmService.generateFreeChat({
             messages: messages as any[],
-            model,
             system,
             temperature,
         });
-
-        return result;
     }
 }

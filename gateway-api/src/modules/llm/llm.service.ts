@@ -1,12 +1,12 @@
 /**
  * @fileoverview Gateway de conexão com o LiteLLM via Vercel AI SDK
- * @description Provê métodos de streaming e geração de texto usando pools de modelos gratuitos
- *   do LiteLLM. Failover sequencial: tenta cada modelo do pool em ordem até um responder.
+ * @description Provê métodos de geração para diferentes modalidades (texto, imagem, embedding)
+ *   usando pools de modelos gratuitos do LiteLLM. Failover sequencial por pool.
  * @author Bryan Marvila
- * @version 4.0.0
- * @since 2026-03-18
+ * @version 5.0.0
+ * @since 2026-03-22
  */
-import { Injectable, InternalServerErrorException } from '@nestjs/common';
+import { Injectable, HttpException, HttpStatus } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { generateText, streamText } from 'ai';
@@ -15,13 +15,34 @@ import { readFile } from 'fs/promises';
 import * as path from 'path';
 import * as yaml from 'js-yaml';
 
-const FREE_POOL_TEXT = 'free-models-text';
+export const MODALITY_POOL: Record<string, string> = {
+    text: 'free-models-text',
+    image: 'free-models-image',
+    embedding: 'free-models-embedding',
+};
 
 interface ChatOptions {
     messages: any[];
-    model?: string;
     system?: string;
     temperature?: number;
+}
+
+export interface GenerateTextResult {
+    modality: 'text';
+    text: string;
+    metadata: { model: string; pool: string; usage: any; responseTime: string };
+}
+
+export interface GenerateImageResult {
+    modality: 'image';
+    images: Array<{ base64?: string; url?: string }>;
+    metadata: { model: string; pool: string; responseTime: string };
+}
+
+export interface GenerateEmbeddingResult {
+    modality: 'embedding';
+    embeddings: number[][];
+    metadata: { model: string; pool: string; usage: any; responseTime: string };
 }
 
 @Injectable()
@@ -33,7 +54,7 @@ export class LlmService {
     constructor(private readonly configService: ConfigService) {
         this.litellmBaseURL = this.configService.get<string>(
             'LITELLM_BASE_URL',
-            'http://localhost:4007/v1',
+            'http://localhost:3107/v1',
         );
         this.litellmApiKey = this.configService.get<string>(
             'LITELLM_API_KEY',
@@ -66,7 +87,7 @@ export class LlmService {
         });
     }
 
-    /** Lê todos os modelos de um pool do config.yaml, em ordem de prioridade. */
+    /** Lê todos os modelos de um pool do config.yaml. Retorna [] se pool não existe ou está vazio. */
     private async getModelsForPool(poolName: string): Promise<string[]> {
         try {
             const configPath = process.env.LITELLM_CONFIG_PATH ||
@@ -77,29 +98,19 @@ export class LlmService {
 
             if (!config?.model_list || !Array.isArray(config.model_list)) {
                 console.warn('[LlmService] config.yaml sem model_list válido.');
-                return [poolName];
+                return [];
             }
 
-            const models = config.model_list
+            return config.model_list
                 .filter((m: any) => m.model_info?.pool === poolName)
                 .map((m: any) => m.model_name);
-
-            if (models.length === 0) {
-                console.warn(`[LlmService] Pool "${poolName}" vazio no config.`);
-                return [poolName];
-            }
-
-            return models;
         } catch (error: any) {
             console.error('[LlmService] Erro ao ler config:', error.message);
-            return [poolName];
+            return [];
         }
     }
 
-    /**
-     * Consulta o LiteLLM para obter os IDs de modelos registrados.
-     * Usado para filtrar modelos do config que o LiteLLM ainda não carregou.
-     */
+    /** Consulta o LiteLLM para obter os IDs de modelos registrados. */
     private async getRegisteredModelIds(): Promise<Set<string>> {
         try {
             const response = await fetch(`${this.litellmBaseURL}/models`, {
@@ -113,33 +124,64 @@ export class LlmService {
         }
     }
 
+    /** Throw padronizado quando o pool não tem modelos configurados. */
+    private throwPoolEmpty(pool: string): never {
+        throw new HttpException(
+            {
+                error: 'NO_MODELS_CONFIGURED',
+                pool,
+                message: `Nenhum modelo configurado para o pool "${pool}" no momento.`,
+            },
+            HttpStatus.UNPROCESSABLE_ENTITY,
+        );
+    }
+
+    /** Throw padronizado quando todos os modelos do pool falharam. */
+    private throwAllFailed(pool: string, attempted: string[]): never {
+        throw new HttpException(
+            {
+                error: 'ALL_MODELS_FAILED',
+                pool,
+                attempted,
+                message: `Todos os modelos do pool "${pool}" falharam neste momento. Tente novamente em alguns minutos.`,
+            },
+            HttpStatus.SERVICE_UNAVAILABLE,
+        );
+    }
+
+    /** Endpoint legado — mantido para compatibilidade. */
     async generateResponse(prompt: string, noCache?: boolean): Promise<string> {
+        const pool = MODALITY_POOL.text;
+        const modelsInPool = await this.getModelsForPool(pool);
+        const targetModel = modelsInPool[0] ?? pool;
+
         try {
             const response = await generateText({
-                model: this.litellmProvider.chatModel(FREE_POOL_TEXT),
+                model: this.litellmProvider.chatModel(targetModel),
                 prompt,
                 headers: noCache ? { 'no-cache': 'true' } : {},
             });
             return response.text;
         } catch (error: any) {
-            throw new InternalServerErrorException(
-                `Falha ao comunicar-se com o provedor LLM. Erro: ${error.message || error}`,
+            throw new HttpException(
+                { error: 'LLM_ERROR', message: error.message },
+                HttpStatus.BAD_GATEWAY,
             );
         }
     }
 
     async streamFreeChat(options: ChatOptions): Promise<{ result: StreamTextResult<any, any>; realModelId: string }> {
-        const { messages, model, system, temperature } = options;
-        const targetPool = model || FREE_POOL_TEXT;
+        const { messages, system, temperature } = options;
+        const pool = MODALITY_POOL.text;
         const coreMessages = this.normalizeToCoreMessages(messages);
 
         const [modelsInPool, registeredIds] = await Promise.all([
-            this.getModelsForPool(targetPool),
+            this.getModelsForPool(pool),
             this.getRegisteredModelIds(),
         ]);
 
-        // Filtra apenas modelos que o LiteLLM conhece (evita 400 por nome desconhecido).
-        // Se não conseguir consultar o LiteLLM, usa a lista completa.
+        if (modelsInPool.length === 0) this.throwPoolEmpty(pool);
+
         const candidates = registeredIds.size > 0
             ? modelsInPool.filter(m => registeredIds.has(m))
             : modelsInPool;
@@ -147,7 +189,7 @@ export class LlmService {
         const targetModel = candidates.length > 0 ? candidates[0] : modelsInPool[0];
 
         if (candidates.length === 0) {
-            console.warn(`[LlmService] Nenhum modelo do pool "${targetPool}" está registrado no LiteLLM. Usando "${targetModel}" mesmo assim.`);
+            console.warn(`[LlmService] Nenhum modelo do pool "${pool}" registrado no LiteLLM. Usando "${targetModel}" mesmo assim.`);
         }
 
         console.log(`[LlmService] Stream: "${targetModel}" (${candidates.length}/${modelsInPool.length} candidatos registrados)`);
@@ -162,21 +204,20 @@ export class LlmService {
         return { result, realModelId: targetModel };
     }
 
-    async generateFreeChat(options: ChatOptions): Promise<{
-        text: string;
-        metadata: { model: string; usage: any; responseTime: string };
-    }> {
-        const { messages, model, system, temperature } = options;
-        const targetPool = model || FREE_POOL_TEXT;
+    async generateFreeChat(options: ChatOptions): Promise<GenerateTextResult> {
+        const { messages, system, temperature } = options;
+        const pool = MODALITY_POOL.text;
         const coreMessages = this.normalizeToCoreMessages(messages);
 
-        const modelsInPool = await this.getModelsForPool(targetPool);
+        const modelsInPool = await this.getModelsForPool(pool);
+
+        if (modelsInPool.length === 0) this.throwPoolEmpty(pool);
+
         const startTime = Date.now();
 
-        let lastError: any;
         for (const modelName of modelsInPool) {
             try {
-                console.log(`[LlmService] Generate: tentando "${modelName}"...`);
+                console.log(`[LlmService] Text generate: tentando "${modelName}"...`);
 
                 const result = await generateText({
                     model: this.litellmProvider.chatModel(modelName),
@@ -186,23 +227,107 @@ export class LlmService {
                 });
 
                 const responseTime = ((Date.now() - startTime) / 1000).toFixed(1);
-                console.log(`[LlmService] Generate OK: "${modelName}" em ${responseTime}s`);
+                console.log(`[LlmService] Text OK: "${modelName}" em ${responseTime}s`);
 
                 return {
+                    modality: 'text',
                     text: result.text,
-                    metadata: {
-                        model: modelName,
-                        usage: result.usage,
-                        responseTime: `${responseTime}s`,
-                    },
+                    metadata: { model: modelName, pool, usage: result.usage, responseTime: `${responseTime}s` },
                 };
             } catch (error: any) {
-                lastError = error;
                 console.warn(`[LlmService] "${modelName}" falhou: ${error.message}. Tentando próximo...`);
             }
         }
 
-        console.error('[LlmService] Todos os modelos falharam.');
-        throw new InternalServerErrorException('Todos os modelos do pool falharam.');
+        this.throwAllFailed(pool, modelsInPool);
+    }
+
+    async generateFreeImage(prompt: string, n: number = 1, size: string = '1024x1024'): Promise<GenerateImageResult> {
+        const pool = MODALITY_POOL.image;
+        const modelsInPool = await this.getModelsForPool(pool);
+
+        if (modelsInPool.length === 0) this.throwPoolEmpty(pool);
+
+        const startTime = Date.now();
+
+        for (const modelName of modelsInPool) {
+            try {
+                console.log(`[LlmService] Image generate: tentando "${modelName}"...`);
+
+                const response = await fetch(`${this.litellmBaseURL}/images/generations`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Authorization: `Bearer ${this.litellmApiKey}`,
+                    },
+                    body: JSON.stringify({ model: modelName, prompt, n, size }),
+                });
+
+                if (!response.ok) {
+                    const err = await response.text();
+                    throw new Error(`HTTP ${response.status}: ${err}`);
+                }
+
+                const data = await response.json();
+                const responseTime = ((Date.now() - startTime) / 1000).toFixed(1);
+                console.log(`[LlmService] Image OK: "${modelName}" em ${responseTime}s`);
+
+                return {
+                    modality: 'image',
+                    images: data.data.map((img: any) => ({
+                        ...(img.b64_json && { base64: img.b64_json }),
+                        ...(img.url && { url: img.url }),
+                    })),
+                    metadata: { model: modelName, pool, responseTime: `${responseTime}s` },
+                };
+            } catch (error: any) {
+                console.warn(`[LlmService] Image "${modelName}" falhou: ${error.message}. Tentando próximo...`);
+            }
+        }
+
+        this.throwAllFailed(pool, modelsInPool);
+    }
+
+    async generateFreeEmbedding(input: string | string[]): Promise<GenerateEmbeddingResult> {
+        const pool = MODALITY_POOL.embedding;
+        const modelsInPool = await this.getModelsForPool(pool);
+
+        if (modelsInPool.length === 0) this.throwPoolEmpty(pool);
+
+        const startTime = Date.now();
+
+        for (const modelName of modelsInPool) {
+            try {
+                console.log(`[LlmService] Embedding generate: tentando "${modelName}"...`);
+
+                const response = await fetch(`${this.litellmBaseURL}/embeddings`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Authorization: `Bearer ${this.litellmApiKey}`,
+                    },
+                    body: JSON.stringify({ model: modelName, input }),
+                });
+
+                if (!response.ok) {
+                    const err = await response.text();
+                    throw new Error(`HTTP ${response.status}: ${err}`);
+                }
+
+                const data = await response.json();
+                const responseTime = ((Date.now() - startTime) / 1000).toFixed(1);
+                console.log(`[LlmService] Embedding OK: "${modelName}" em ${responseTime}s`);
+
+                return {
+                    modality: 'embedding',
+                    embeddings: data.data.map((d: any) => d.embedding),
+                    metadata: { model: modelName, pool, usage: data.usage, responseTime: `${responseTime}s` },
+                };
+            } catch (error: any) {
+                console.warn(`[LlmService] Embedding "${modelName}" falhou: ${error.message}. Tentando próximo...`);
+            }
+        }
+
+        this.throwAllFailed(pool, modelsInPool);
     }
 }
