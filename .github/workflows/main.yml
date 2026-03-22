@@ -2,7 +2,7 @@ name: Deploy OmniBridge Stack
 
 on:
   push:
-    branches: [main]
+    branches: [master]
 
 jobs:
   deploy:
@@ -17,7 +17,7 @@ jobs:
           echo "OPENROUTER_API_KEY=${{ secrets.OPENROUTER_API_KEY }}" > .env
 
           echo "PORT=3001" > gateway-api/.env
-          echo "LITELLM_BASE_URL=http://litellm:4007/v1" >> gateway-api/.env
+          echo "LITELLM_BASE_URL=http://litellm:3007/v1" >> gateway-api/.env
           echo "LITELLM_API_KEY=${{ secrets.LITELLM_API_KEY }}" >> gateway-api/.env
 
       - name: Build e deploy
