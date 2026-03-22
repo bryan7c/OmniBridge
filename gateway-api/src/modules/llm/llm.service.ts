@@ -19,6 +19,7 @@ export const MODALITY_POOL: Record<string, string> = {
     text: 'free-models-text',
     image: 'free-models-image',
     embedding: 'free-models-embedding',
+    audio: 'free-models-audio',
 };
 
 interface ChatOptions {
@@ -43,6 +44,13 @@ export interface GenerateEmbeddingResult {
     modality: 'embedding';
     embeddings: number[][];
     metadata: { model: string; pool: string; usage: any; responseTime: string };
+}
+
+export interface GenerateAudioResult {
+    modality: 'audio';
+    audio: string;       // base64 do arquivo de áudio
+    format: string;      // ex: "mp3", "wav", "opus"
+    metadata: { model: string; pool: string; responseTime: string };
 }
 
 @Injectable()
@@ -382,6 +390,56 @@ export class LlmService {
                 };
             } catch (error: any) {
                 console.warn(`[LlmService] Embedding "${modelName}" falhou: ${error.message}. Tentando próximo...`);
+            }
+        }
+
+        this.throwAllFailed(pool, modelsInPool);
+    }
+
+    async generateFreeAudio(input: string, voice: string = 'alloy', format: string = 'mp3'): Promise<GenerateAudioResult> {
+        const pool = MODALITY_POOL.audio;
+        const modelsInPool = await this.getModelsForPool(pool);
+
+        if (modelsInPool.length === 0) this.throwPoolEmpty(pool);
+
+        const startTime = Date.now();
+
+        for (const modelName of modelsInPool) {
+            try {
+                console.log(`[LlmService] Audio generate: tentando "${modelName}"...`);
+
+                const response = await fetch(`${this.litellmBaseURL}/audio/speech`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Authorization: `Bearer ${this.litellmApiKey}`,
+                    },
+                    body: JSON.stringify({
+                        model: modelName,
+                        input,
+                        voice,
+                        response_format: format,
+                    }),
+                });
+
+                if (!response.ok) {
+                    const err = await response.text();
+                    throw new Error(`HTTP ${response.status}: ${err}`);
+                }
+
+                const buffer = await response.arrayBuffer();
+                const base64 = Buffer.from(buffer).toString('base64');
+                const responseTime = ((Date.now() - startTime) / 1000).toFixed(1);
+                console.log(`[LlmService] Audio OK: "${modelName}" em ${responseTime}s`);
+
+                return {
+                    modality: 'audio',
+                    audio: base64,
+                    format,
+                    metadata: { model: modelName, pool, responseTime: `${responseTime}s` },
+                };
+            } catch (error: any) {
+                console.warn(`[LlmService] Audio "${modelName}" falhou: ${error.message}. Tentando próximo...`);
             }
         }
 

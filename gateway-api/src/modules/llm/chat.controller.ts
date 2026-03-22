@@ -54,7 +54,7 @@ const freeChatSchema = z.object({
 });
 
 const generateSchema = z.object({
-    modality: z.enum(['text', 'image', 'embedding']).default('text'),
+    modality: z.enum(['text', 'image', 'embedding', 'audio']).default('text'),
 
     // --- text ---
     messages: z.array(messageSchema).optional(),
@@ -68,6 +68,11 @@ const generateSchema = z.object({
 
     // --- embedding ---
     input: z.union([z.string(), z.array(z.string())]).optional(),
+
+    // --- audio (TTS) ---
+    // `prompt` também é o texto a ser sintetizado (campo compartilhado com image)
+    voice: z.string().optional(),   // ex: "alloy", "nova", "shimmer" — depende do modelo
+    format: z.string().optional(),  // ex: "mp3", "wav", "opus" — default: "mp3"
 });
 
 @Controller('api/chat')
@@ -144,6 +149,7 @@ export class ChatController {
      * - "text" (padrão): gera texto a partir de `messages`
      * - "image": gera imagem a partir de `prompt`, retorna base64 ou URL
      * - "embedding": gera vetores a partir de `input` (string ou string[])
+     * - "audio": sintetiza fala (TTS) a partir de `prompt`, retorna base64 + format
      *
      * Backward-compatible: chamadas sem `modality` são tratadas como "text".
      *
@@ -161,7 +167,17 @@ export class ChatController {
             throw new BadRequestException(parsed.error.format());
         }
 
-        const { modality, messages, system, temperature, prompt, n, size, input } = parsed.data;
+        const { modality, messages, system, temperature, prompt, n, size, input, voice, format } = parsed.data;
+
+        if (modality === 'audio') {
+            if (!prompt) {
+                throw new BadRequestException(
+                    'Campo "prompt" é obrigatório para modality "audio" (texto a ser sintetizado).',
+                );
+            }
+            console.log(`[ChatController] Audio generate — pool: ${MODALITY_POOL.audio}`);
+            return this.llmService.generateFreeAudio(prompt, voice, format);
+        }
 
         if (modality === 'image') {
             if (!prompt) {
