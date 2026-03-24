@@ -129,16 +129,15 @@ export class ChatController {
 
         const lastUserText = this.llmService.extractLastUserText(messages);
 
-        // Modo forçado pelo cliente (botão de imagem/áudio) ou detecção automática
-        if (forceModality === 'image' || (lastUserText && this.llmService.detectImageIntent(lastUserText))) {
+        if (forceModality === 'image') {
             const prompt = lastUserText || '';
-            console.log(`[ChatController] Modo imagem ${forceModality ? '(forçado)' : '(detectado)'}: "${prompt.slice(0, 80)}"`);
+            console.log(`[ChatController] Modo imagem: "${prompt.slice(0, 80)}"`);
             return this.respondWithGeneratedImage(prompt, res, startTime);
         }
 
         if (forceModality === 'audio') {
             const prompt = lastUserText || '';
-            console.log(`[ChatController] Modo áudio forçado: "${prompt.slice(0, 80)}"`);
+            console.log(`[ChatController] Modo áudio: "${prompt.slice(0, 80)}"`);
             return this.respondWithGeneratedAudio(prompt, res, startTime);
         }
 
