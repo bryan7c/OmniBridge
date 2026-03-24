@@ -76,20 +76,6 @@ model_list:
     model_info:
       id: nvidia/llama-nemotron-embed-vl-1b-v2
       pool: free-models-embedding
-  - model_name: openrouter/hunter-alpha:free
-    litellm_params:
-      model: openrouter/openrouter/hunter-alpha:free
-      api_key: os.environ/OPENROUTER_API_KEY
-    model_info:
-      id: openrouter/hunter-alpha:free
-      pool: free-models-text
-  - model_name: openrouter/healer-alpha:free
-    litellm_params:
-      model: openrouter/openrouter/healer-alpha:free
-      api_key: os.environ/OPENROUTER_API_KEY
-    model_info:
-      id: openrouter/healer-alpha:free
-      pool: free-models-text
   - model_name: nvidia/nemotron-3-super-120b-a12b:free
     litellm_params:
       model: openrouter/nvidia/nemotron-3-super-120b-a12b:free
@@ -275,9 +261,7 @@ model_list:
 router_settings:
   num_retries: 0
   fallbacks:
-    - openrouter/hunter-alpha:free:
-        - openrouter/healer-alpha:free
-        - nvidia/nemotron-3-super-120b-a12b:free
+    - nvidia/nemotron-3-super-120b-a12b:free:
         - minimax/minimax-m2.5:free
         - stepfun/step-3.5-flash:free
         - arcee-ai/trinity-large-preview:free
@@ -304,7 +288,6 @@ router_settings:
         - meta-llama/llama-3.2-3b-instruct:free
         - nousresearch/hermes-3-llama-3.1-405b:free
 general_settings:
-  health_check_interval: 0  # desabilita health check periódico (evita spike de CPU com 39 modelos)
-
+  health_check_interval: 0
 litellm_settings:
   set_model_in_response: true

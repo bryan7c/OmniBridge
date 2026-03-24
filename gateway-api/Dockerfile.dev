@@ -14,8 +14,8 @@ RUN npm install
 # Copiar o restante do código
 COPY . .
 
-# Expor a porta 3001
-EXPOSE 3001
+# Expor a porta 3007
+EXPOSE 3007
 
 # Comando para iniciar em modo desenvolvimento com watch
 CMD ["npm", "run", "start:dev"]

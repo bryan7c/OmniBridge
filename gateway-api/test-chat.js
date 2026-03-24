@@ -6,7 +6,7 @@ const data = JSON.stringify({
 
 const options = {
   hostname: 'localhost',
-  port: 3001,
+  port: 3007,
   path: '/api/chat/free',
   method: 'POST',
   headers: {

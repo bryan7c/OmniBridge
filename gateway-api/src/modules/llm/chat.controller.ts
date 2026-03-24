@@ -16,7 +16,7 @@
  * @version 4.0.0
  * @since 2026-03-22
  */
-import { Controller, Post, Body, UseGuards, BadRequestException, Res } from '@nestjs/common';
+import { Controller, Post, Get, Body, UseGuards, BadRequestException, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { randomUUID } from 'crypto';
 import { LlmService, MODALITY_POOL } from './llm.service';
@@ -52,6 +52,7 @@ const freeChatSchema = z.object({
     model: z.string().optional(),
     system: z.string().optional(),
     temperature: z.number().min(0).max(2).optional(),
+    forceModality: z.enum(['image', 'audio']).optional(),
 });
 
 const generateSchema = z.object({
@@ -79,6 +80,15 @@ const generateSchema = z.object({
 @Controller('api/chat')
 export class ChatController {
     constructor(private readonly llmService: LlmService) { }
+
+    /**
+     * Retorna quais pools de modalidade têm modelos configurados.
+     * Usado pelo frontend para habilitar/desabilitar botões de modo.
+     */
+    @Get('pools')
+    async getAvailablePools() {
+        return this.llmService.getAvailablePools();
+    }
 
     /**
      * Endpoint legado de geração de texto (compatibilidade)
@@ -112,14 +122,22 @@ export class ChatController {
             throw new BadRequestException(parsed.error.format());
         }
 
-        const { messages, system, temperature } = parsed.data;
+        const { messages, system, temperature, forceModality } = parsed.data;
         const startTime = Date.now();
 
-        // Detecta se o usuário quer gerar uma imagem na conversa
         const lastUserText = this.llmService.extractLastUserText(messages);
-        if (lastUserText && this.llmService.detectImageIntent(lastUserText)) {
-            console.log(`[ChatController] Intenção de imagem detectada: "${lastUserText.slice(0, 80)}..."`);
-            return this.respondWithGeneratedImage(lastUserText, res, startTime);
+
+        // Modo forçado pelo cliente (botão de imagem/áudio) ou detecção automática
+        if (forceModality === 'image' || (lastUserText && this.llmService.detectImageIntent(lastUserText))) {
+            const prompt = lastUserText || '';
+            console.log(`[ChatController] Modo imagem ${forceModality ? '(forçado)' : '(detectado)'}: "${prompt.slice(0, 80)}"`);
+            return this.respondWithGeneratedImage(prompt, res, startTime);
+        }
+
+        if (forceModality === 'audio') {
+            const prompt = lastUserText || '';
+            console.log(`[ChatController] Modo áudio forçado: "${prompt.slice(0, 80)}"`);
+            return this.respondWithGeneratedAudio(prompt, res, startTime);
         }
 
         const MAX_CONTEXT_MESSAGES = 15;
@@ -192,6 +210,48 @@ export class ChatController {
                 : 'Todos os modelos de imagem falharam neste momento. Tente novamente em alguns minutos.';
 
             console.warn(`[ChatController] Falha na geração de imagem: ${error.message ?? body?.error}`);
+            w(`0:${JSON.stringify(errorText)}\n`);
+        }
+
+        const usage = JSON.stringify({ promptTokens: 0, completionTokens: 0 });
+        w(`e:${JSON.stringify({ finishReason: 'stop', usage: JSON.parse(usage), isContinued: false })}\n`);
+        w(`d:${JSON.stringify({ finishReason: 'stop', usage: JSON.parse(usage) })}\n`);
+        res.end();
+    }
+
+    private async respondWithGeneratedAudio(prompt: string, res: Response, startTime: number): Promise<void> {
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        res.setHeader('X-Vercel-AI-Data-Stream', 'v1');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.setHeader('Connection', 'keep-alive');
+        res.flushHeaders();
+
+        const msgId = randomUUID();
+        const w = (part: string) => res.write(part);
+
+        w(`f:${JSON.stringify({ messageId: msgId })}\n`);
+
+        try {
+            const audioResult = await this.llmService.generateFreeAudio(prompt);
+            const responseTime = ((Date.now() - startTime) / 1000).toFixed(1);
+
+            const annotation = {
+                type: 'generated-audio',
+                base64: audioResult.audio,
+                format: audioResult.format,
+                model: audioResult.metadata.model,
+                responseTime: `${responseTime}s`,
+            };
+
+            console.log(`[ChatController] Áudio gerado com "${annotation.model}" em ${responseTime}s`);
+            w(`8:${JSON.stringify([annotation])}\n`);
+        } catch (error: any) {
+            const body = typeof error.getResponse === 'function' ? error.getResponse() as any : null;
+            const isNoModels = body?.error === 'NO_MODELS_CONFIGURED';
+            const errorText = isNoModels
+                ? 'Não há modelos de geração de áudio disponíveis no momento.'
+                : 'Todos os modelos de áudio falharam neste momento. Tente novamente.';
+            console.warn(`[ChatController] Falha na geração de áudio: ${error.message ?? body?.error}`);
             w(`0:${JSON.stringify(errorText)}\n`);
         }
 

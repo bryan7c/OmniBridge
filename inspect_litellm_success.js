@@ -1,5 +1,5 @@
 
-const url = 'http://localhost:4007/v1/chat/completions';
+const url = 'http://localhost:3107/v1/chat/completions';
 const payload = {
     model: 'free-models-text',
     messages: [

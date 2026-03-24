@@ -14,5 +14,5 @@ COPY gateway-api/package*.json ./
 RUN npm ci --omit=dev
 COPY --from=builder /app/dist ./dist
 COPY litellm/ ./litellm/
-EXPOSE 3001
+EXPOSE 3007
 CMD ["node", "dist/src/main"]

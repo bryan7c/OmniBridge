@@ -1,5 +1,5 @@
 
-const url = 'http://localhost:3001/api/chat/free';
+const url = 'http://localhost:3007/api/chat/free';
 const payload = {
     messages: [
         {

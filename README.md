@@ -8,9 +8,9 @@
 
 O projeto divide-se estruturalmente em três componentes conteinerizados que rodam orquestrados via Docker Compose:
 
-1. **LiteLLM (`:4007`)**: Motor central em Python/FastAPI encarregado da unificação de provedores, tradução de APIs (tudo vira padrão OpenAI) e balanço de carga (Load Balancing) entre chaves disponíveis (gratuitas ou pagas).
+1. **LiteLLM (`:3107`)**: Motor central em Python/FastAPI encarregado da unificação de provedores, tradução de APIs (tudo vira padrão OpenAI) e balanço de carga (Load Balancing) entre chaves disponíveis (gratuitas ou pagas).
 2. **Redis (`:6379`)**: Banco em memória utilizado pelo LiteLLM para realizar **Semantic Caching**, onde as respostas a prompts idênticos são retornadas sem custo instantaneamente, e para gestão de Rate Limits.
-3. **Gateway API (`:3001`)**: Backend nativo do OmniBridge escrito em **NestJS (Node.js)** que consome e orquestra chamadas com o LiteLLM. Realiza validações, injeção de agentes de prompt com configurações pré-definidas e executa processamento paralelo avançado.
+3. **Gateway API (`:3007`)**: Backend nativo do OmniBridge escrito em **NestJS (Node.js)** que consome e orquestra chamadas com o LiteLLM. Realiza validações, injeção de agentes de prompt com configurações pré-definidas e executa processamento paralelo avançado.
 
 > *Para uma visão aprofundada da arquitetura e fluxos de uso, consulte `OMNIBRIDGE.md` na raiz do repositório pai (HUB).*
 
@@ -33,8 +33,8 @@ docker compose up -d --build
 
 Você pode verificar os serviços expostos acessando sua respectiva porta (definida no arquivo central do HUB `PORTAS.md`):
 
-- **API NestJS (Gateway):** http://localhost:3001
-- **LiteLLM Proxy:** http://localhost:4007
+- **API NestJS (Gateway):** http://localhost:3007
+- **LiteLLM Proxy:** http://localhost:3107
 
 ## 📁 Estrutura do Repositório
 
