@@ -22,7 +22,7 @@ jobs:
 
       - name: Build e deploy
         run: |
-          docker compose build --no-cache gateway-api
+          docker compose build gateway-api
           docker compose up -d
 
       - name: Limpeza de imagens antigas
