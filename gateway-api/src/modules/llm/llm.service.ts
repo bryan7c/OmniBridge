@@ -16,11 +16,15 @@ import * as path from 'path';
 import * as yaml from 'js-yaml';
 
 const IMAGE_INTENT_PATTERNS = [
-    // Português
-    /\b(ger[ae]|cri[ae]|fa[çc]a|produza?|desenhe?|pinte?|ilustre?|mostre?)\b.{0,60}\b(imagem|foto|ilustra[çc][aã]o|arte|pintura|desenho|figura|wallpaper|fotografia)\b/i,
-    /\b(imagem|foto|ilustra[çc][aã]o|arte|pintura|desenho)\b.{0,40}\b(de|com|mostrando|representando|para)\b/i,
-    // English
-    /\b(generate|create|make|draw|paint|produce|design|render|illustrate|show me|give me)\b.{0,60}\b(image|photo|picture|illustration|artwork|painting|drawing|wallpaper)\b/i,
+    // Português — verbo explícito de geração + palavra de mídia
+    /\b(ger[ae]|cri[ae]|fa[çc]a|produza?|desenhe?|pinte?|ilustre?|mostre?|quero|preciso|manda|envia)\b.{0,60}\b(imagem|foto|ilustra[çc][aã]o|arte|pintura|desenho|figura|wallpaper|fotografia)\b/i,
+    // Português — palavra de mídia + preposição (ex: "imagem de gato", "foto de um cachorro")
+    /\b(imagem|foto|ilustra[çc][aã]o|arte|pintura|desenho|fotografia)\b.{0,40}\b(de|do|da|dos|das|com|mostrando|representando)\b/i,
+    // Português — pedido direto sem palavra de mídia (ex: "gera um gato", "desenha um dragão")
+    /\b(desenh[ae]|pint[ae]|ilustr[ae])\b.{0,80}/i,
+    // English — verb + media word
+    /\b(generate|create|make|draw|paint|produce|design|render|illustrate|show me|give me|want|need|send)\b.{0,60}\b(image|photo|picture|illustration|artwork|painting|drawing|wallpaper)\b/i,
+    // English — media word + preposition
     /\b(image|photo|picture|illustration|artwork)\b.{0,40}\b(of|with|showing|featuring|about)\b/i,
 ];
 
