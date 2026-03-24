@@ -35,6 +35,8 @@ const messagePart = z.union([
     z.object({ type: z.literal('image'), image: z.any() }).passthrough(),
     // parte de imagem (formato OpenAI-compat): { type: 'image_url', image_url: { url: '...' } }
     z.object({ type: z.literal('image_url'), image_url: z.any() }).passthrough(),
+    // catch-all: AI SDK envia partes como step-start, reasoning, step-finish, tool-call, etc.
+    z.object({ type: z.string() }).passthrough(),
 ]);
 
 const messageSchema = z.object({
