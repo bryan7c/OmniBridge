@@ -115,15 +115,18 @@ export class LlmService {
      * para o formato CoreMessage do AI SDK, preservando imagens.
      */
     private normalizeParts(parts: any[]): any[] {
-        return parts.map(p => {
+        const result: any[] = [];
+        for (const p of parts) {
             if (p.type === 'image' && p.image !== undefined) {
-                return { type: 'image', image: this.resolveImageSource(p.image) };
+                result.push({ type: 'image', image: this.resolveImageSource(p.image) });
+            } else if (p.type === 'text' && p.text) {
+                result.push({ type: 'text', text: p.text });
             }
-            if (p.type === 'text') {
-                return { type: 'text', text: p.text ?? '' };
-            }
-            return p;
-        });
+            // step-start, step-finish, reasoning, tool-call etc. são ignorados — não são suportados pelo LLM
+        }
+        // Garante ao menos uma parte de texto para evitar conteúdo vazio
+        if (result.length === 0) result.push({ type: 'text', text: '' });
+        return result;
     }
 
     private normalizeToCoreMessages(messages: any[]): any[] {
