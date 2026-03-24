@@ -466,17 +466,6 @@ export class LlmService {
         this.throwAllFailed(pool, modelsInPool);
     }
 
-    /** Retorna quais pools têm modelos configurados. */
-    async getAvailablePools(): Promise<Record<string, boolean>> {
-        const entries = await Promise.all(
-            Object.entries(MODALITY_POOL).map(async ([modality, pool]) => {
-                const models = await this.getModelsForPool(pool);
-                return [modality, models.length > 0] as [string, boolean];
-            }),
-        );
-        return Object.fromEntries(entries);
-    }
-
     /** Detecta se o texto do usuário é uma solicitação de geração de imagem. */
     detectImageIntent(text: string): boolean {
         return IMAGE_INTENT_PATTERNS.some(p => p.test(text));
