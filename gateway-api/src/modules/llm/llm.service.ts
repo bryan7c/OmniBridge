@@ -198,6 +198,17 @@ export class LlmService {
         }
     }
 
+    /** Retorna quais modalidades têm modelos configurados no config.yaml. */
+    async getAvailablePools(): Promise<Record<string, boolean>> {
+        const entries = await Promise.all(
+            Object.entries(MODALITY_POOL).map(async ([modality, pool]) => {
+                const models = await this.getModelsForPool(pool);
+                return [modality, models.length > 0] as [string, boolean];
+            }),
+        );
+        return Object.fromEntries(entries);
+    }
+
     /** Throw padronizado quando o pool não tem modelos configurados. */
     private throwPoolEmpty(pool: string): never {
         throw new HttpException(
