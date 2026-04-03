@@ -101,7 +101,7 @@ export class OpenRouterSyncService implements OnModuleInit {
     }
 
     async fetchFreeModelsByModality(modality: Modality): Promise<string[]> {
-        const params = new URLSearchParams({ fmt: 'cards', max_price: '0' });
+        const params = new URLSearchParams({ fmt: 'cards', max_price: '0', order: 'most-popular' });
 
         if (modality !== 'text') {
             params.set('output_modalities', modality);
