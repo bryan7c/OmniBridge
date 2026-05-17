@@ -37,6 +37,7 @@ services:
       - homelab_shared
     volumes:
       - ./litellm:/app/litellm
+      - /var/run/docker.sock:/var/run/docker.sock
 
 networks:
   default:

@@ -11,6 +11,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { readFile, writeFile, stat } from 'fs/promises';
 import * as path from 'path';
 import * as yaml from 'js-yaml';
+import * as http from 'http';
 
 const FRONTEND_API_URL = 'https://openrouter.ai/api/frontend/models/find';
 
@@ -213,6 +214,33 @@ export class OpenRouterSyncService implements OnModuleInit {
         await writeFile(this.configPath, newYaml, 'utf8');
 
         this.logger.log(`✅ config.yaml atualizado com ${entries.length} modelos.`);
+        await this.restartLitellm();
+    }
+
+    private restartLitellm(): Promise<void> {
+        const containerName = process.env.LITELLM_CONTAINER_NAME ?? 'app-omnibridge-litellm';
+        return new Promise((resolve) => {
+            const req = http.request(
+                {
+                    socketPath: '/var/run/docker.sock',
+                    path: `/containers/${containerName}/restart`,
+                    method: 'POST',
+                },
+                (res) => {
+                    if (res.statusCode === 204) {
+                        this.logger.log('🔄 LiteLLM reiniciado para carregar o novo config.');
+                    } else {
+                        this.logger.warn(`Restart do LiteLLM retornou HTTP ${res.statusCode}.`);
+                    }
+                    resolve();
+                },
+            );
+            req.on('error', (err) => {
+                this.logger.warn(`Não foi possível reiniciar o LiteLLM via Docker: ${err.message}`);
+                resolve();
+            });
+            req.end();
+        });
     }
 
     private async fetchSpecializedModalities(): Promise<FreeModelEntry[]> {
