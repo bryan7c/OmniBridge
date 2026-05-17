@@ -29,6 +29,20 @@ const MODALITY_TO_POOL: Record<Modality, string> = {
     embeddings: 'free-models-embedding',
 };
 
+interface TextOrderPool {
+    order: string;
+    poolName: string;
+}
+
+const TEXT_ORDER_POOLS: TextOrderPool[] = [
+    { order: 'most-popular',           poolName: 'free-models-text' },
+    { order: 'context-high-to-low',    poolName: 'free-models-context' },
+    { order: 'top-weekly',             poolName: 'free-models-top-weekly' },
+    { order: 'throughput-high-to-low', poolName: 'free-models-throughput' },
+    { order: 'latency-low-to-high',    poolName: 'free-models-fast' },
+    { order: 'newest',                 poolName: 'free-models-newest' },
+];
+
 @Injectable()
 export class OpenRouterSyncService implements OnModuleInit {
     private readonly logger = new Logger(OpenRouterSyncService.name);
@@ -78,13 +92,18 @@ export class OpenRouterSyncService implements OnModuleInit {
             const specializedEntries = await this.fetchSpecializedModalities();
             const specializedSlugs = new Set(specializedEntries.map(e => e.id));
 
-            const textSlugs = await this.fetchFreeModelsByModality('text');
-            const textEntries: FreeModelEntry[] = textSlugs
-                .filter(slug => !specializedSlugs.has(slug))
-                .map(slug => ({
-                    id: slug.endsWith(':free') ? slug : `${slug}:free`,
-                    poolName: MODALITY_TO_POOL.text,
-                }));
+            const textEntries: FreeModelEntry[] = [];
+            for (const { order, poolName } of TEXT_ORDER_POOLS) {
+                const slugs = await this.fetchFreeModelsByModality('text', order);
+                const entries = slugs
+                    .filter(slug => !specializedSlugs.has(slug))
+                    .map(slug => ({
+                        id: slug.endsWith(':free') ? slug : `${slug}:free`,
+                        poolName,
+                    }));
+                textEntries.push(...entries);
+                this.logger.log(`text/${order}: ${entries.length} modelos → pool "${poolName}"`);
+            }
 
             const allEntries = [...specializedEntries, ...textEntries];
 
@@ -93,15 +112,15 @@ export class OpenRouterSyncService implements OnModuleInit {
                 return;
             }
 
-            this.logger.log(`${allEntries.length} modelos gratuitos encontrados. Atualizando YAML...`);
+            this.logger.log(`${allEntries.length} entradas totais. Atualizando YAML...`);
             await this.persistToYaml(allEntries);
         } catch (error) {
             this.logger.error('Falha na sincronização.', error);
         }
     }
 
-    async fetchFreeModelsByModality(modality: Modality): Promise<string[]> {
-        const params = new URLSearchParams({ fmt: 'cards', max_price: '0', order: 'most-popular' });
+    async fetchFreeModelsByModality(modality: Modality, order = 'most-popular'): Promise<string[]> {
+        const params = new URLSearchParams({ fmt: 'cards', max_price: '0', order });
 
         if (modality !== 'text') {
             params.set('output_modalities', modality);
@@ -125,7 +144,10 @@ export class OpenRouterSyncService implements OnModuleInit {
             return [];
         }
 
-        return models.map((m: any) => m.slug ?? m.id).filter(Boolean);
+        return models
+            .map((m: any) => m.slug ?? m.id)
+            .filter(Boolean)
+            .map((slug: string) => slug.startsWith('openrouter/') ? slug.slice('openrouter/'.length) : slug);
     }
 
     async persistToYaml(entries: FreeModelEntry[]): Promise<void> {
@@ -161,16 +183,25 @@ export class OpenRouterSyncService implements OnModuleInit {
 
         config.model_list = [...preserved, ...generated];
 
-        // Gera fallbacks em ordem para o pool de texto:
-        // se o primeiro modelo falhar, o LiteLLM tenta o próximo automaticamente
-        const textModels = generated
-            .filter(m => m.model_info.pool === MODALITY_TO_POOL.text)
-            .map(m => m.model_name);
+        // Gera fallbacks para cada modelo de cada pool de texto:
+        // cada modelo tem como fallbacks todos os outros do mesmo pool, em ordem circular.
+        const fallbacks: Record<string, string[]>[] = [];
+        for (const { poolName } of TEXT_ORDER_POOLS) {
+            const poolModels = generated
+                .filter(m => m.model_info.pool === poolName)
+                .map(m => m.model_name);
+            if (poolModels.length > 1) {
+                for (let i = 0; i < poolModels.length; i++) {
+                    const others = [...poolModels.slice(i + 1), ...poolModels.slice(0, i)];
+                    fallbacks.push({ [poolModels[i]]: others });
+                }
+            }
+        }
 
-        if (textModels.length > 1) {
+        if (fallbacks.length > 0) {
             config.router_settings = {
                 num_retries: 0,
-                fallbacks: [{ [textModels[0]]: textModels.slice(1) }],
+                fallbacks,
             };
         }
 

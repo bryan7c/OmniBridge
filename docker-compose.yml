@@ -12,6 +12,9 @@ services:
       - ./.env
     command: [ "--config", "/app/config.yaml", "--port", "3007" ]
     restart: unless-stopped
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
     networks:
       - default
       - homelab_shared
@@ -26,6 +29,9 @@ services:
     env_file:
       - ./gateway-api/.env
     restart: unless-stopped
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
     networks:
       - default
       - homelab_shared
