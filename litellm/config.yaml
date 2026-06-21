@@ -1,4 +1,18 @@
 model_list:
+  - model_name: deepseek/deepseek-chat
+    litellm_params:
+      model: deepseek/deepseek-chat
+      api_key: os.environ/DEEPSEEK_API_KEY
+    model_info:
+      id: deepseek/deepseek-chat
+      description: DeepSeek V3 — texto, função calling, contexto 64k
+  - model_name: deepseek/deepseek-reasoner
+    litellm_params:
+      model: deepseek/deepseek-reasoner
+      api_key: os.environ/DEEPSEEK_API_KEY
+    model_info:
+      id: deepseek/deepseek-reasoner
+      description: DeepSeek R1 — raciocínio com chain-of-thought, contexto 64k
   - model_name: bytedance-seed/seedream-4.5
     litellm_params:
       model: openrouter/bytedance-seed/seedream-4.5
