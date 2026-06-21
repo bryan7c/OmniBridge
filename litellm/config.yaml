@@ -1,18 +1,32 @@
 model_list:
+  - model_name: deepseek/deepseek-v4-pro
+    litellm_params:
+      model: deepseek/deepseek-v4-pro
+      api_key: os.environ/DEEPSEEK_API_KEY
+    model_info:
+      id: deepseek/deepseek-v4-pro
+      description: DeepSeek V4 Pro — alta performance, texto + raciocínio, 1M ctx
+  - model_name: deepseek/deepseek-v4-flash
+    litellm_params:
+      model: deepseek/deepseek-v4-flash
+      api_key: os.environ/DEEPSEEK_API_KEY
+    model_info:
+      id: deepseek/deepseek-v4-flash
+      description: DeepSeek V4 Flash — rápido e econômico, texto + raciocínio, 1M ctx
   - model_name: deepseek/deepseek-chat
     litellm_params:
       model: deepseek/deepseek-chat
       api_key: os.environ/DEEPSEEK_API_KEY
     model_info:
       id: deepseek/deepseek-chat
-      description: DeepSeek V3 — texto, função calling, contexto 64k
+      description: "Alias legado → deepseek-v4-flash (depreca 2026-07-24)"
   - model_name: deepseek/deepseek-reasoner
     litellm_params:
       model: deepseek/deepseek-reasoner
       api_key: os.environ/DEEPSEEK_API_KEY
     model_info:
       id: deepseek/deepseek-reasoner
-      description: DeepSeek R1 — raciocínio com chain-of-thought, contexto 64k
+      description: "Alias legado → deepseek-v4-flash thinking mode (depreca 2026-07-24)"
   - model_name: bytedance-seed/seedream-4.5
     litellm_params:
       model: openrouter/bytedance-seed/seedream-4.5
